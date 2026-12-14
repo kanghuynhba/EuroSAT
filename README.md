@@ -59,6 +59,19 @@ python -m src.benchmark --models resnet18 mobilenetv2
 - Không commit checkpoint (`checkpoints/` đã có trong `.gitignore`). Lưu checkpoint lên Google Drive.
 - Thêm model mới: viết hàm `build_xxx(num_classes, pretrained)` rồi thêm vào `MODELS` trong `src/models/__init__.py`.
 
+## Google Drive (checkpoint)
+
+Thư mục chung của nhóm: [ML](https://drive.google.com/drive/folders/1n4WekAkocjnXYWqGJHSRT7F9syDLL0mv)
+
+- `ML/checkpoints/` chứa model đã train: `resnet18_best.pt`, `mobilenetv2_best.pt`.
+- Drive **không** chứa dữ liệu: code tự tải EuroSAT từ Hugging Face.
+- Lần đầu: mở link > chuột phải `ML` > Organize > Add shortcut > My Drive.
+- Trong notebook Colab, đặt `DRIVE_DIR = '/content/drive/MyDrive/ML'` (chủ thư mục dùng `/content/drive/MyDrive/LTDD+ML/ML`).
+
+## Chạy trên Colab
+
+Mở [notebooks/colab_template.ipynb](notebooks/colab_template.ipynb) trên Colab (Runtime > GPU), sửa `DRIVE_DIR`, rồi chạy từ trên xuống: clone repo, mount Drive, train/evaluate. Checkpoint được ghi thẳng vào `ML/checkpoints`.
+
 ## Dữ liệu
 
 Dùng bản [timm/eurosat-rgb](https://huggingface.co/datasets/timm/eurosat-rgb) trên Hugging Face (27.000 ảnh 64×64). Bản này có sẵn split 60/20/20; nhóm gộp lại toàn bộ 27.000 ảnh và chia lại 70/15/15 theo từng lớp với seed 42.

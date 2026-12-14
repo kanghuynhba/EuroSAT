@@ -1,0 +1,81 @@
+{
+  "model": "resnet18",
+  "test_accuracy": 0.9814814814814815,
+  "test_macro_f1": 0.9808472326581873,
+  "best_epoch": 16,
+  "per_class": {
+    "AnnualCrop": {
+      "precision": 0.9468085106382979,
+      "recall": 0.9888888888888889,
+      "f1-score": 0.967391304347826,
+      "support": 450.0
+    },
+    "Forest": {
+      "precision": 0.9910313901345291,
+      "recall": 0.9822222222222222,
+      "f1-score": 0.9866071428571429,
+      "support": 450.0
+    },
+    "HerbaceousVegetation": {
+      "precision": 0.9799554565701559,
+      "recall": 0.9777777777777777,
+      "f1-score": 0.978865406006674,
+      "support": 450.0
+    },
+    "Highway": {
+      "precision": 0.9865951742627346,
+      "recall": 0.9813333333333333,
+      "f1-score": 0.983957219251337,
+      "support": 375.0
+    },
+    "Industrial": {
+      "precision": 0.9841688654353562,
+      "recall": 0.9946666666666667,
+      "f1-score": 0.9893899204244032,
+      "support": 375.0
+    },
+    "Pasture": {
+      "precision": 0.9663299663299664,
+      "recall": 0.9566666666666667,
+      "f1-score": 0.9614740368509213,
+      "support": 300.0
+    },
+    "PermanentCrop": {
+      "precision": 0.984,
+      "recall": 0.984,
+      "f1-score": 0.984,
+      "support": 375.0
+    },
+    "Residential": {
+      "precision": 1.0,
+      "recall": 0.9888888888888889,
+      "f1-score": 0.994413407821229,
+      "support": 450.0
+    },
+    "River": {
+      "precision": 0.9889196675900277,
+      "recall": 0.952,
+      "f1-score": 0.970108695652174,
+      "support": 375.0
+    },
+    "SeaLake": {
+      "precision": 0.9868131868131869,
+      "recall": 0.9977777777777778,
+      "f1-score": 0.9922651933701657,
+      "support": 450.0
+    },
+    "accuracy": 0.9814814814814815,
+    "macro avg": {
+      "precision": 0.9814622217774254,
+      "recall": 0.9804222222222222,
+      "f1-score": 0.9808472326581873,
+      "support": 4050.0
+    },
+    "weighted avg": {
+      "precision": 0.9816924012351385,
+      "recall": 0.9814814814814815,
+      "f1-score": 0.9814894453789164,
+      "support": 4050.0
+    }
+  }
+}
