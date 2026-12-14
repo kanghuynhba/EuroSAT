@@ -9,3 +9,4 @@ venv/
 checkpoints/
 *.pt
 *.pth
+*.log
