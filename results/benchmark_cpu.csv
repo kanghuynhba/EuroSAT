@@ -1,0 +1,3 @@
+model,device,image_size,params_total,params_trainable,checkpoint_mb,ms_per_batch_64,ms_per_image_in_batch,ms_single_image
+resnet18,cpu,128,11181642,11181642,44.81,344.93,5.39,3.66
+mobilenetv2,cpu,128,2236682,2236682,9.19,1027.98,16.062,12.67
