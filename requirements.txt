@@ -1,0 +1,8 @@
+torch
+torchvision
+datasets
+scikit-learn
+pandas
+matplotlib
+pyyaml
+gradio

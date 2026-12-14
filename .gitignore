@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+
+# model weights stay out of git (upload to Google Drive)
+checkpoints/
+*.pt
+*.pth
