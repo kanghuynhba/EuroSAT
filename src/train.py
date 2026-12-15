@@ -4,16 +4,21 @@ Same script for every experiment, only the model name changes:
     python -m src.train --model resnet18        # E1
     python -m src.train --model mobilenetv2     # E2
     python -m src.train --model mobilenetv2_se  # E3
+    python -m src.train --model mobilenetv2_se --resume   # continue from <model>_last.pt
 
 Saves:
     checkpoints/<model>_best.pt     best epoch by validation Macro-F1
+    checkpoints/<model>_last.pt     every --save_every epochs (default 2) and at the end:
+                                    model + optimizer + history + RNG state, for --resume
     results/<model>/history.json    loss / acc / macro-F1 per epoch
 """
 import argparse
 import json
 import os
+import random
 import time
 
+import numpy as np
 import torch
 import torch.nn as nn
 from sklearn.metrics import accuracy_score, f1_score
@@ -58,11 +63,31 @@ def predict(model, loader, device, criterion=None):
     return avg_loss, y_true, y_pred, torch.cat(all_probs)
 
 
+def rng_state(train_loader):
+    return {"python": random.getstate(), "numpy": np.random.get_state(),
+            "torch": torch.get_rng_state(),
+            "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+            "loader": train_loader.generator.get_state()}
+
+
+def set_rng_state(state, train_loader):
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch"])
+    if state["cuda"] is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(state["cuda"])
+    train_loader.generator.set_state(state["loader"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--epochs", type=int, default=None, help="override for quick tests only")
+    parser.add_argument("--save_every", type=int, default=2,
+                        help="save checkpoints/<model>_last.pt every N epochs")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue from checkpoints/<model>_last.pt if it exists")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -83,10 +108,24 @@ def main():
     os.makedirs(ckpt_dir, exist_ok=True)
     os.makedirs(res_dir, exist_ok=True)
     ckpt_path = os.path.join(ckpt_dir, f"{args.model}_best.pt")
+    last_path = os.path.join(ckpt_dir, f"{args.model}_last.pt")
 
     history = []
     best_f1 = -1.0
-    for epoch in range(1, epochs + 1):
+    start_epoch = 1
+    if args.resume and os.path.exists(last_path):
+        state = torch.load(last_path, map_location="cpu", weights_only=False)
+        assert state["model_name"] == args.model, f"{last_path} belongs to {state['model_name']}"
+        model.load_state_dict(state["state_dict"])
+        optimizer.load_state_dict(state["optimizer"])
+        history, best_f1 = state["history"], state["best_f1"]
+        start_epoch = state["epoch"] + 1
+        set_rng_state(state["rng"], train_loader)
+        print(f"Resumed from {last_path}: epoch {state['epoch']} done, best val_F1 {best_f1:.4f}")
+    elif args.resume:
+        print(f"No {last_path} yet, training from epoch 1")
+
+    for epoch in range(start_epoch, epochs + 1):
         start = time.time()
         train_loss = train_one_epoch(model, train_loader, criterion, optimizer, device)
         val_loss, y_true, y_pred, _ = predict(model, val_loader, device, criterion)
@@ -104,6 +143,13 @@ def main():
             torch.save({"model_name": args.model, "epoch": epoch, "val_macro_f1": val_f1,
                         "class_names": class_names, "state_dict": model.state_dict()}, ckpt_path)
             print(f"  -> saved best checkpoint (val_F1 {val_f1:.4f})")
+
+        if epoch % args.save_every == 0 or epoch == epochs:
+            torch.save({"model_name": args.model, "epoch": epoch, "best_f1": best_f1,
+                        "history": history, "state_dict": model.state_dict(),
+                        "optimizer": optimizer.state_dict(), "rng": rng_state(train_loader)},
+                       last_path)
+            print(f"  -> saved {last_path} (epoch {epoch})")
 
         with open(os.path.join(res_dir, "history.json"), "w") as f:
             json.dump(history, f, indent=2)
