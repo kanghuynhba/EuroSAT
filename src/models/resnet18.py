@@ -10,6 +10,12 @@ Input 128x128 (configs/default.yaml): the standard stem (conv 7x7 stride 2 + max
 reduces 128 -> 32, then layer1..layer4 give 32 -> 32 -> 16 -> 8 -> 4.
 The total stride is 32, the same as MobileNetV2 (E2), so both models see the
 same input and end with a 4x4 feature map.
+
+E1b - resnet18_custom: the same network with a stem for small images.
+EuroSAT tiles are 64x64, upscaled to 128. The standard stem shrinks them to 32x32
+before layer1 and throws away detail. The custom stem is one conv 3x3 stride 2 and
+no maxpool: 128 -> 64, so layer1..layer4 work at 64 -> 32 -> 16 -> 8 (the native
+resolution). Same blocks and almost the same parameters, about 4x the compute.
 """
 import torch
 import torch.nn as nn
@@ -45,17 +51,22 @@ class BasicBlock(nn.Module):
 class ResNet18(nn.Module):
     """stem -> 4 stages x 2 BasicBlock -> global avg pool -> Linear(512, num_classes)."""
 
-    def __init__(self, num_classes=10, zero_init_residual=True):
+    def __init__(self, num_classes=10, zero_init_residual=True, small_input=False):
         super().__init__()
-        # stem: 128 -> 64 (conv stride 2) -> 32 (maxpool)
-        self.conv1 = nn.Conv2d(3, 64, 7, 2, 3, bias=False)
+        if small_input:
+            # E1b stem: 128 -> 64 (conv 3x3 stride 2), no maxpool
+            self.conv1 = nn.Conv2d(3, 64, 3, 2, 1, bias=False)
+        else:
+            # standard stem: 128 -> 64 (conv 7x7 stride 2) -> 32 (maxpool)
+            self.conv1 = nn.Conv2d(3, 64, 7, 2, 3, bias=False)
         self.bn1 = nn.BatchNorm2d(64)
         self.relu = nn.ReLU(inplace=True)
-        self.maxpool = nn.MaxPool2d(3, 2, 1)
-        self.layer1 = self._make_layer(64, 64, stride=1)     # 32x32
-        self.layer2 = self._make_layer(64, 128, stride=2)    # 16x16
-        self.layer3 = self._make_layer(128, 256, stride=2)   # 8x8
-        self.layer4 = self._make_layer(256, 512, stride=2)   # 4x4
+        self.maxpool = nn.Identity() if small_input else nn.MaxPool2d(3, 2, 1)
+        # sizes for a 128x128 input: standard stem / small_input stem
+        self.layer1 = self._make_layer(64, 64, stride=1)     # 32x32 / 64x64
+        self.layer2 = self._make_layer(64, 128, stride=2)    # 16x16 / 32x32
+        self.layer3 = self._make_layer(128, 256, stride=2)   # 8x8   / 16x16
+        self.layer4 = self._make_layer(256, 512, stride=2)   # 4x4   / 8x8
         self.avgpool = nn.AdaptiveAvgPool2d(1)
         self.fc = nn.Linear(512, num_classes)
         self._init_weights(zero_init_residual)
@@ -82,7 +93,8 @@ class ResNet18(nn.Module):
                     nn.init.zeros_(m.bn2.weight)
 
     def forward_features(self, x):
-        """Feature map of layer4, shape (B, 512, 4, 4) for 128x128 input. Used for Grad-CAM."""
+        """Feature map of layer4: (B, 512, 4, 4) for 128x128 input, (B, 512, 8, 8) with
+        small_input. Used for Grad-CAM."""
         x = self.maxpool(self.relu(self.bn1(self.conv1(x))))
         x = self.layer1(x)
         x = self.layer2(x)
@@ -100,3 +112,11 @@ def build_resnet18(num_classes=10, pretrained=False):
         raise ValueError("E1 is trained from scratch: set train.pretrained: false "
                          "in configs/default.yaml")
     return ResNet18(num_classes=num_classes)
+
+
+def build_resnet18_custom(num_classes=10, pretrained=False):
+    """E1b: ResNet18 with the small-image stem (conv 3x3 stride 2, no maxpool)."""
+    if pretrained:
+        raise ValueError("E1b is trained from scratch: set train.pretrained: false "
+                         "in configs/default.yaml")
+    return ResNet18(num_classes=num_classes, small_input=True)

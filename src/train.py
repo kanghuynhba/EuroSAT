@@ -5,6 +5,11 @@ Same script for every experiment, only the model name changes:
     python -m src.train --model mobilenetv2     # E2
     python -m src.train --model mobilenetv2_se  # E3
     python -m src.train --model mobilenetv2_se --resume   # continue from <model>_last.pt
+    python -m src.train --model resnet18_custom --scheduler cosine --resume   # E1b
+
+--scheduler cosine lowers the learning rate from cfg lr to ~0 over the epochs
+(CosineAnnealingLR, one step per epoch). The default (none) keeps the lr fixed,
+as in E1/E2/E3.
 
 Saves:
     checkpoints/<model>_best.pt     best epoch by validation Macro-F1
@@ -88,6 +93,8 @@ def main():
                         help="save checkpoints/<model>_last.pt every N epochs")
     parser.add_argument("--resume", action="store_true",
                         help="continue from checkpoints/<model>_last.pt if it exists")
+    parser.add_argument("--scheduler", choices=["none", "cosine"], default="none",
+                        help="learning-rate schedule; none keeps the lr fixed (E1/E2/E3)")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -102,6 +109,8 @@ def main():
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=tcfg["lr"], weight_decay=tcfg["weight_decay"])
     epochs = args.epochs or tcfg["epochs"]
+    scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+                 if args.scheduler == "cosine" else None)
 
     ckpt_dir = cfg["output"]["checkpoint_dir"]
     res_dir = os.path.join(cfg["output"]["results_dir"], args.model)
@@ -118,6 +127,10 @@ def main():
         assert state["model_name"] == args.model, f"{last_path} belongs to {state['model_name']}"
         model.load_state_dict(state["state_dict"])
         optimizer.load_state_dict(state["optimizer"])
+        assert (state.get("scheduler") is None) == (scheduler is None), \
+            f"{last_path} was trained with a different --scheduler"
+        if scheduler is not None:
+            scheduler.load_state_dict(state["scheduler"])
         history, best_f1 = state["history"], state["best_f1"]
         start_epoch = state["epoch"] + 1
         set_rng_state(state["rng"], train_loader)
@@ -127,6 +140,7 @@ def main():
 
     for epoch in range(start_epoch, epochs + 1):
         start = time.time()
+        lr = optimizer.param_groups[0]["lr"]
         train_loss = train_one_epoch(model, train_loader, criterion, optimizer, device)
         val_loss, y_true, y_pred, _ = predict(model, val_loader, device, criterion)
         val_acc = accuracy_score(y_true, y_pred)
@@ -134,9 +148,12 @@ def main():
         seconds = time.time() - start
 
         history.append({"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss,
-                        "val_acc": val_acc, "val_macro_f1": val_f1, "seconds": seconds})
+                        "val_acc": val_acc, "val_macro_f1": val_f1, "seconds": seconds, "lr": lr})
         print(f"Epoch {epoch:02d} | train_loss {train_loss:.4f} | val_loss {val_loss:.4f} "
-              f"| val_acc {val_acc:.4f} | val_F1 {val_f1:.4f} | {seconds:.0f}s")
+              f"| val_acc {val_acc:.4f} | val_F1 {val_f1:.4f} | {seconds:.0f}s"
+              + (f" | lr {lr:.2e}" if scheduler is not None else ""))
+        if scheduler is not None:
+            scheduler.step()  # lr for the next epoch
 
         if val_f1 > best_f1:
             best_f1 = val_f1
@@ -147,7 +164,8 @@ def main():
         if epoch % args.save_every == 0 or epoch == epochs:
             torch.save({"model_name": args.model, "epoch": epoch, "best_f1": best_f1,
                         "history": history, "state_dict": model.state_dict(),
-                        "optimizer": optimizer.state_dict(), "rng": rng_state(train_loader)},
+                        "optimizer": optimizer.state_dict(), "rng": rng_state(train_loader),
+                        "scheduler": scheduler.state_dict() if scheduler is not None else None},
                        last_path)
             print(f"  -> saved {last_path} (epoch {epoch})")
 
