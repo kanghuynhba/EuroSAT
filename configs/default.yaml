@@ -12,6 +12,10 @@ data:
   val_ratio: 0.15
   test_ratio: 0.15
   image_size: 128
+  vietnam_dir: data/vietnam      # self-collected Sentinel-2 tiles of Vietnam (scripts/crawl_vietnam.py)
+  train_sources: [eurosat]   # test always has both; train/val use these
+  color_match: false             # map Vietnam tile colours to EuroSAT statistics (src/dataset.py ColorMatch)
+  color_stats: data/color_stats.json
   num_workers: 2
 
 train:

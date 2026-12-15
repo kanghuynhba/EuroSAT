@@ -74,5 +74,58 @@ def main():
     print(pd.crosstab(out["class_name"], out["split"]).to_string())
 
 
+def add_vietnam(cfg, force=False):
+    """Append the self-collected Vietnam tiles (data/vietnam/metadata.csv) to the split.
+
+    EuroSAT rows are left exactly as they are. Vietnam: stratified 45/15/40 (train/val/test),
+    seed 42; 40% test so the Europe -> Vietnam result rests on ~200 images.
+    Also writes data/color_stats.json (per-channel mean/std of EuroSAT train and Vietnam train)
+    for the colour matching in src/dataset.py. Only train images are used for the statistics.
+    """
+    import json
+
+    import numpy as np
+    from PIL import Image
+
+    from src.dataset import VN_PREFIX, is_vietnam, load_full_hf
+
+    data_cfg = cfg["data"]
+    split = pd.read_csv(data_cfg["split_file"])
+    if is_vietnam(split["image_id"]).any():
+        if not force:
+            print("Vietnam tiles are already in the split; use --force to redo them.")
+            return
+        split = split[~is_vietnam(split["image_id"])]
+
+    meta = pd.read_csv(os.path.join(data_cfg["vietnam_dir"], "metadata.csv"))
+    names = sorted(split.drop_duplicates("label").set_index("label")["class_name"].items())
+    to_label = {name: label for label, name in names}
+    vn = pd.DataFrame({"image_id": VN_PREFIX + meta["image"], "label": meta["label"].map(to_label),
+                       "class_name": meta["label"]})
+    assert vn["label"].notna().all(), "unknown class name in metadata.csv"
+    train, rest = train_test_split(vn, test_size=0.55, stratify=vn["label"], random_state=cfg["seed"])
+    val, test = train_test_split(rest, test_size=40 / 55, stratify=rest["label"], random_state=cfg["seed"])
+    vn = pd.concat([train.assign(split="train"), val.assign(split="val"), test.assign(split="test")])
+    pd.concat([split, vn]).to_csv(data_cfg["split_file"], index=False)
+    print(pd.crosstab(vn["class_name"], vn["split"]).to_string())
+
+    def stats(images):
+        px = np.concatenate([np.asarray(im.convert("RGB"), dtype=np.float64).reshape(-1, 3) for im in images])
+        return {"mean": px.mean(0).round(3).tolist(), "std": px.std(0).round(3).tolist()}
+
+    hf, index = load_full_hf(data_cfg["hf_name"])
+    eu_train = split[split["split"] == "train"]["image_id"]
+    eu = stats(hf[index[i]]["image"] for i in eu_train)
+    vt = stats(Image.open(os.path.join(data_cfg["vietnam_dir"], i[len(VN_PREFIX):])) for i in train["image_id"])
+    with open(data_cfg["color_stats"], "w") as f:
+        json.dump({"eurosat": eu, "vietnam": vt}, f, indent=2)
+    print(f"colour stats (0-255, train only): EuroSAT {eu} | Vietnam {vt}")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if "--add-vietnam" in sys.argv:
+        add_vietnam(load_config(), force="--force" in sys.argv)
+    else:
+        main()

@@ -10,3 +10,6 @@ checkpoints/
 *.pt
 *.pth
 *.log
+
+# crawl review sheets (local only)
+data/vietnam/review/
