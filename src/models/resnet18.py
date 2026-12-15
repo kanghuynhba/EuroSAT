@@ -1,15 +1,102 @@
 """E1 - ResNet18 (owner: Person B).
 
-Minimal working version so the shared pipeline can be tested end to end.
-B: keep the function name and signature, change the inside if needed.
+Built from basic PyTorch layers (no torchvision.models) and trained from scratch
+(random init, no pretrained weights), following He et al., 2016 (ResNet-18, Table 1).
+
+Layer names follow torchvision's ResNet18 so tests/test_resnet18.py can check this
+implementation against it (same parameter shapes and same output for the same weights).
+
+Input 128x128 (configs/default.yaml): the standard stem (conv 7x7 stride 2 + maxpool)
+reduces 128 -> 32, then layer1..layer4 give 32 -> 32 -> 16 -> 8 -> 4.
+The total stride is 32, the same as MobileNetV2 (E2), so both models see the
+same input and end with a 4x4 feature map.
 """
+import torch
 import torch.nn as nn
-from torchvision import models
 
 
-def build_resnet18(num_classes=10, pretrained=True):
-    weights = models.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
-    model = models.resnet18(weights=weights)
-    # replace the ImageNet head (1000 classes) with a 10-class head
-    model.fc = nn.Linear(model.fc.in_features, num_classes)
-    return model
+class BasicBlock(nn.Module):
+    """Residual block: out = ReLU(F(x) + shortcut(x)), F = conv3x3-BN-ReLU-conv3x3-BN."""
+
+    expansion = 1
+
+    def __init__(self, in_channels, out_channels, stride=1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, stride, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(out_channels)
+        self.relu = nn.ReLU(inplace=True)
+        self.conv2 = nn.Conv2d(out_channels, out_channels, 3, 1, 1, bias=False)
+        self.bn2 = nn.BatchNorm2d(out_channels)
+        # shortcut: identity when shapes match, otherwise 1x1 conv + BN (projection)
+        self.downsample = None
+        if stride != 1 or in_channels != out_channels:
+            self.downsample = nn.Sequential(
+                nn.Conv2d(in_channels, out_channels, 1, stride, bias=False),
+                nn.BatchNorm2d(out_channels),
+            )
+
+    def forward(self, x):
+        identity = x if self.downsample is None else self.downsample(x)
+        out = self.relu(self.bn1(self.conv1(x)))
+        out = self.bn2(self.conv2(out))
+        return self.relu(out + identity)  # F(x) + x
+
+
+class ResNet18(nn.Module):
+    """stem -> 4 stages x 2 BasicBlock -> global avg pool -> Linear(512, num_classes)."""
+
+    def __init__(self, num_classes=10, zero_init_residual=True):
+        super().__init__()
+        # stem: 128 -> 64 (conv stride 2) -> 32 (maxpool)
+        self.conv1 = nn.Conv2d(3, 64, 7, 2, 3, bias=False)
+        self.bn1 = nn.BatchNorm2d(64)
+        self.relu = nn.ReLU(inplace=True)
+        self.maxpool = nn.MaxPool2d(3, 2, 1)
+        self.layer1 = self._make_layer(64, 64, stride=1)     # 32x32
+        self.layer2 = self._make_layer(64, 128, stride=2)    # 16x16
+        self.layer3 = self._make_layer(128, 256, stride=2)   # 8x8
+        self.layer4 = self._make_layer(256, 512, stride=2)   # 4x4
+        self.avgpool = nn.AdaptiveAvgPool2d(1)
+        self.fc = nn.Linear(512, num_classes)
+        self._init_weights(zero_init_residual)
+
+    @staticmethod
+    def _make_layer(in_ch, out_ch, stride, num_blocks=2):
+        # first block may downsample (stride 2); the rest keep the size
+        blocks = [BasicBlock(in_ch, out_ch, stride)]
+        blocks += [BasicBlock(out_ch, out_ch, 1) for _ in range(num_blocks - 1)]
+        return nn.Sequential(*blocks)
+
+    def _init_weights(self, zero_init_residual):
+        for m in self.modules():
+            if isinstance(m, nn.Conv2d):
+                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
+            elif isinstance(m, nn.BatchNorm2d):
+                nn.init.ones_(m.weight)
+                nn.init.zeros_(m.bias)
+        # last BN of each block starts at gamma = 0, so every block starts as an
+        # identity mapping; this helps training from scratch (Goyal et al., 2017)
+        if zero_init_residual:
+            for m in self.modules():
+                if isinstance(m, BasicBlock):
+                    nn.init.zeros_(m.bn2.weight)
+
+    def forward_features(self, x):
+        """Feature map of layer4, shape (B, 512, 4, 4) for 128x128 input. Used for Grad-CAM."""
+        x = self.maxpool(self.relu(self.bn1(self.conv1(x))))
+        x = self.layer1(x)
+        x = self.layer2(x)
+        x = self.layer3(x)
+        return self.layer4(x)
+
+    def forward(self, x):
+        x = torch.flatten(self.avgpool(self.forward_features(x)), 1)
+        return self.fc(x)  # logits
+
+
+def build_resnet18(num_classes=10, pretrained=False):
+    """Signature used by src/models/__init__.py (get_model)."""
+    if pretrained:
+        raise ValueError("E1 is trained from scratch: set train.pretrained: false "
+                         "in configs/default.yaml")
+    return ResNet18(num_classes=num_classes)
