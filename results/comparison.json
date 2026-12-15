@@ -1,0 +1,43 @@
+{
+  "test_images": 4050,
+  "resnet18": {
+    "accuracy": 0.9815,
+    "accuracy_95ci": [
+      0.9773,
+      0.9854
+    ],
+    "macro_f1": 0.9808,
+    "macro_f1_95ci": [
+      0.9765,
+      0.9849
+    ]
+  },
+  "mobilenetv2": {
+    "accuracy": 0.9864,
+    "accuracy_95ci": [
+      0.9827,
+      0.9896
+    ],
+    "macro_f1": 0.9857,
+    "macro_f1_95ci": [
+      0.9818,
+      0.9891
+    ]
+  },
+  "accuracy_diff_mobilenetv2_minus_resnet18": 0.0049,
+  "accuracy_diff_95ci": [
+    0.0005,
+    0.0094
+  ],
+  "macro_f1_diff_95ci": [
+    0.0002,
+    0.0094
+  ],
+  "mcnemar": {
+    "only_resnet18_correct": 32,
+    "only_mobilenetv2_correct": 52,
+    "both_correct": 3943,
+    "both_wrong": 23,
+    "p_value_exact": 0.0375
+  }
+}

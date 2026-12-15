@@ -10,6 +10,7 @@ Saves to results/<model>/:
     confusion_matrix.png
     loss_curve.png          from history.json written by train.py
     top_confusions.csv      most common (true -> predicted) mistakes
+    predictions.csv         one row per test image (for src/compare.py)
 """
 import argparse
 import json
@@ -68,7 +69,12 @@ def main():
     model, ckpt = load_checkpoint(args.model, cfg, device)
     print(f"Loaded {args.model} from epoch {ckpt['epoch']} (val F1 {ckpt['val_macro_f1']:.4f})")
 
-    _, y_true, y_pred, _ = predict(model, test_loader, device)
+    _, y_true, y_pred, probs = predict(model, test_loader, device)
+
+    # per-image predictions: used by src/compare.py (McNemar, bootstrap CI) and error analysis
+    pd.DataFrame({"image_id": test_loader.dataset.image_ids, "true": y_true, "pred": y_pred,
+                  "confidence": probs.max(dim=1).values.numpy()}).to_csv(
+        os.path.join(res_dir, "predictions.csv"), index=False)
 
     acc = accuracy_score(y_true, y_pred)
     macro_f1 = f1_score(y_true, y_pred, average="macro")
