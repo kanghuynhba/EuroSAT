@@ -183,24 +183,105 @@ Hai thí nghiệm dùng **cùng một script** (`src/train.py`) và **cùng file
 Bảng sau được điền bằng `python scripts/fill_report_c.py --summary <file>`, từ kết quả ô đánh giá trên tập test trong `notebooks/C_mobilenetv2.ipynb` (chạy trên Colab, lưu tại `ML/results/mobilenetv2` và `ML/results/mobilenetv2_se` trên Drive). Ô “—” là số liệu **chưa có**. Thời gian suy luận chỉ so sánh được trên cùng một thiết bị.
 
 <!-- BEGIN:E2E3_TABLE -->
-_Chưa có số liệu: chạy ô đánh giá trong `notebooks/C_mobilenetv2.ipynb` rồi `python scripts/fill_report_c.py --summary <file>`._
+| Thí nghiệm | Val Macro-F1 (tốt nhất) | Epoch tốt nhất | Test Accuracy | Test Macro-F1 | Số tham số | File `_best.pt` (MB) | ms/ảnh (batch 64) | ms/ảnh (batch 1) | Giây/epoch (train) |
+|---|---|---|---|---|---|---|---|---|---|
+| E2 – MobileNetV2 | 0,9385 | 20/20 | 94,96% | 0,9481 | 2.236.682 | 9,19 | 0,300 | 5,85 | 38,7 |
+| E3 – MobileNetV2 + SE | 0,9375 | 19/20 | 94,25% | 0,9409 | 2.730.434 | 11,18 | 0,315 | 9,31 | 41,0 |
+| Chênh lệch (E3 − E2) | -0,0010 | — | -0,71 điểm % | -0,0072 | +493.752 (+22,1%) | +1,99 | +0,015 (+5,0%) | +3,46 (+59,1%) | +2,4 |
+
+_Thời gian suy luận đo bằng `src/benchmark.py` cho cả hai mô hình trong cùng một phiên Colab, cùng GPU (Tesla T4), ảnh 128 × 128; ms/ảnh (batch 64) = thời gian một batch 64 ảnh chia 64. Giây/epoch là trung bình thời gian train + validation mỗi epoch, lấy từ `history.json`._
 <!-- END:E2E3_TABLE -->
 
 F1 từng lớp trên tập test:
 
 <!-- BEGIN:E2E3_PER_CLASS -->
-_Chưa có số liệu._
+| Lớp | Precision E2 | Recall E2 | F1 E2 | Precision E3 | Recall E3 | F1 E3 | F1 E3 − E2 |
+|---|---|---|---|---|---|---|---|
+| AnnualCrop | 0,9239 | 0,9711 | 0,9469 | 0,9021 | 0,9422 | 0,9217 | -0,0252 |
+| Forest | 0,9801 | 0,9844 | 0,9823 | 0,9739 | 0,9933 | 0,9835 | +0,0012 |
+| HerbaceousVegetation | 0,8797 | 0,9422 | 0,9099 | 0,9406 | 0,8444 | 0,8899 | -0,0200 |
+| Highway | 0,9330 | 0,9280 | 0,9305 | 0,9269 | 0,9467 | 0,9367 | +0,0062 |
+| Industrial | 0,9889 | 0,9520 | 0,9701 | 0,9809 | 0,9600 | 0,9704 | +0,0003 |
+| Pasture | 0,9274 | 0,9367 | 0,9320 | 0,9079 | 0,9533 | 0,9301 | -0,0019 |
+| PermanentCrop | 0,9160 | 0,8720 | 0,8934 | 0,8517 | 0,8880 | 0,8695 | -0,0239 |
+| Residential | 0,9933 | 0,9889 | 0,9911 | 0,9845 | 0,9867 | 0,9856 | -0,0055 |
+| River | 0,9663 | 0,9173 | 0,9412 | 0,9686 | 0,9040 | 0,9352 | -0,0060 |
+| SeaLake | 0,9888 | 0,9778 | 0,9832 | 0,9761 | 0,9978 | 0,9868 | +0,0036 |
 <!-- END:E2E3_PER_CLASS -->
 
 Các cặp lớp bị nhầm nhiều nhất trên tập test:
 
 <!-- BEGIN:E2E3_CONFUSIONS -->
-_Chưa có số liệu._
+**E2 – MobileNetV2** (số ảnh test bị nhầm, nhãn thật → nhãn dự đoán)
+
+| Nhãn thật | Dự đoán | Số ảnh |
+|---|---|---|
+| PermanentCrop | HerbaceousVegetation | 31 |
+| River | AnnualCrop | 14 |
+| Industrial | Highway | 13 |
+| HerbaceousVegetation | PermanentCrop | 12 |
+| Pasture | HerbaceousVegetation | 11 |
+| Highway | PermanentCrop | 9 |
+
+**E3 – MobileNetV2 + SE** (số ảnh test bị nhầm, nhãn thật → nhãn dự đoán)
+
+| Nhãn thật | Dự đoán | Số ảnh |
+|---|---|---|
+| HerbaceousVegetation | PermanentCrop | 34 |
+| PermanentCrop | AnnualCrop | 16 |
+| River | Highway | 13 |
+| HerbaceousVegetation | Pasture | 12 |
+| HerbaceousVegetation | AnnualCrop | 11 |
+| River | AnnualCrop | 11 |
 <!-- END:E2E3_CONFUSIONS -->
 
 **Cách đọc kết quả.** Tập test có 4.050 ảnh, nên mỗi ảnh tương ứng khoảng 0,025 điểm phần trăm accuracy. Sai số chuẩn của ước lượng accuracy là $\sqrt{p(1-p)/n}$. Ví dụ, ở mức accuracy $p = 95\%$ thì sai số chuẩn là $\sqrt{0{,}95 \times 0{,}05 / 4050} \approx 0{,}34\%$, khoảng tin cậy 95% rộng khoảng $\pm 0{,}67$ điểm phần trăm (khoảng 27 ảnh). Ở mức $p = 98\%$, con số này là khoảng $\pm 0{,}43$ điểm phần trăm. Chênh lệch giữa E2 và E3 nhỏ hơn mức này thì chưa đủ để kết luận mô hình nào tốt hơn, nhất là khi mỗi thí nghiệm chỉ chạy một seed. Khi phân tích, cần xét đồng thời độ chính xác, số tham số tăng thêm (+22,1%), kích thước checkpoint và thời gian suy luận.
 
-*(Phần nhận xét sau khi có số liệu E3: viết 3–5 câu dựa trên bảng trên, gồm chênh lệch Macro-F1 trên test, các lớp có F1 thay đổi nhiều nhất, và chi phí tăng thêm.)*
+### 4.1. Nhận xét: chi phí của SE
+
+- **Tham số và kích thước file.** SE thêm 493.752 tham số (+22,1%), từ 2.236.682 lên 2.730.434. File `_best.pt` tăng từ 9,19 MB lên 11,18 MB (+1,99 MB).
+- **Thời gian suy luận** (Tesla T4, ảnh 128 × 128, cùng phiên Colab):
+  - Với batch 64, E3 chậm hơn khoảng 5%: 0,315 ms/ảnh so với 0,300 ms/ảnh.
+  - Với batch 1, E3 chậm hơn rõ rệt: 9,31 ms so với 5,85 ms (+59%). Một cách giải thích có thể: khi chỉ có một ảnh, thời gian bị chi phối bởi số lần gọi phép toán trên GPU hơn là bởi khối lượng tính. Mỗi SE thêm khoảng 6 phép toán nhỏ (pooling, hai conv $1\times1$, ReLU, sigmoid, phép nhân), nhân với 7 khối là khoảng 40 phép toán.
+- **Thời gian huấn luyện** trung bình mỗi epoch (gồm cả validation): E2 38,7 giây, E3 41,0 giây. Con số này gồm cả thời gian đọc dữ liệu nên chỉ mang tính tham khảo.
+
+### 4.2. Nhận xét: độ chính xác
+
+- **Trên tập test**, E3 thấp hơn E2:
+  - Accuracy: 94,25% so với 94,96% (−0,71 điểm phần trăm). E3 phân loại sai 233 ảnh, E2 sai 204 ảnh (tính từ accuracy × 4.050).
+  - Macro-F1: 0,9409 so với 0,9481 (**giảm 0,0072**).
+- **Trên tập validation**, hai mô hình gần như ngang nhau: Macro-F1 tốt nhất 0,9375 (E3, epoch 19) so với 0,9385 (E2, epoch 20).
+- Trong thiết lập này, **SE không cải thiện được kết quả**.
+
+### 4.3. Nhận xét: các lớp hay bị nhầm
+
+- **Lớp yếu nhất ở cả hai mô hình** là PermanentCrop (F1 0,8934 ở E2, 0,8695 ở E3) và HerbaceousVegetation (0,9099 và 0,8899). Các lớp tốt nhất là Residential, SeaLake và Forest, với F1 khoảng 0,98–0,99.
+- **Nhóm thực vật và nông nghiệp chiếm phần lớn lỗi**: PermanentCrop, HerbaceousVegetation, AnnualCrop, Pasture.
+  - Cặp nhầm lớn nhất là PermanentCrop ↔ HerbaceousVegetation. E2 nhầm theo cả hai chiều (31 và 12 ảnh), E3 cũng vậy (8 và 34 ảnh).
+  - Ngoài ra còn PermanentCrop → AnnualCrop (9 ảnh ở E2, 16 ảnh ở E3) và HerbaceousVegetation ↔ Pasture.
+- **Nhóm thứ hai là các vật thể dạng dải hẹp:**
+  - River → AnnualCrop: 14 ảnh (E2), 11 ảnh (E3).
+  - River → Highway: 6 ảnh (E2), 13 ảnh (E3).
+  - Industrial → Highway: 13 ảnh (E2).
+- **Lý do có thể:**
+  1. *Độ phân giải thấp và chỉ có 3 kênh màu.* Ảnh 64 × 64 ở 10 m/pixel không thấy rõ các hàng cây của vườn cây lâu năm hay vườn nho (PermanentCrop). Khi đó chúng trông giống thảm cỏ. Các lớp thực vật lại có màu xanh gần nhau. Ảnh RGB không có kênh cận hồng ngoại, vốn là kênh giúp phân biệt loại thực vật (EuroSAT có bản 13 kênh).
+  2. *Mùa vụ.* Cùng một loại đất trông rất khác nhau tùy thời điểm chụp. Ví dụ, ruộng vừa thu hoạch trông giống đất trống, đồng cỏ khô trông giống thảm thực vật thân thảo.
+  3. *Vật thể dạng dải hẹp.* Sông nhỏ và đường lớn đều là một dải dài cắt ngang ảnh. Màu nước phụ thuộc phù sa, nên có lúc gần với màu mặt đường.
+  4. *Ảnh hỗn hợp.* Mỗi ảnh chỉ có một nhãn, nhưng thường chứa nhiều loại bề mặt. Ví dụ, ảnh "River" có ruộng hai bên bờ, ảnh "Industrial" có đường và bãi đỗ xe lớn.
+- **So sánh từng lớp giữa E3 và E2:**
+  - E3 giảm nhiều nhất ở AnnualCrop (−0,0252), PermanentCrop (−0,0239) và HerbaceousVegetation (−0,0200).
+  - E3 tăng nhẹ ở Highway (+0,0062), SeaLake (+0,0036) và Forest (+0,0012).
+  - Hướng nhầm chính giữa PermanentCrop và HerbaceousVegetation đảo chiều: E2 chủ yếu nhầm PermanentCrop thành HerbaceousVegetation (31 ảnh), E3 chủ yếu nhầm ngược lại (34 ảnh). Có vẻ SE làm **dịch chuyển** ranh giới giữa hai lớp này, chứ không làm ranh giới rõ hơn.
+
+### 4.4. Độ tin cậy của phép so sánh
+
+- **Mỗi mô hình chỉ được train một lần** (seed 42). Huấn luyện trên GPU cũng không hoàn toàn tất định. Vì vậy chênh lệch nhỏ giữa E2 và E3 **có thể chỉ là nhiễu**.
+- **Chênh lệch nằm ở ngưỡng sai số thống kê.** Với accuracy khoảng 94,6% trên 4.050 ảnh, khoảng tin cậy 95% của accuracy *một* mô hình là khoảng ±0,70 điểm phần trăm. Chênh lệch 0,71 điểm phần trăm nằm đúng ở ngưỡng này. Để kiểm định có ý nghĩa trên cùng tập test (ví dụ kiểm định McNemar), cần dự đoán của từng ảnh. Đồ án không lưu dữ liệu này.
+- **Bản thân quá trình huấn luyện dao động lớn hơn mức chênh lệch.** Macro-F1 trên validation có lúc giảm 0,0296 chỉ sau một epoch (E2, epoch 16 → 17), và 0,0158 ở E3 (epoch 19 → 20). Cả hai mức này đều lớn hơn chênh lệch 0,0072 trên test. Checkpoint tốt nhất phụ thuộc vào việc epoch nào tình cờ đạt đỉnh. Ngoài ra, epoch tốt nhất của E2 là epoch cuối cùng, cho thấy mô hình có thể chưa hội tụ hẳn sau 20 epoch với learning rate cố định.
+- **Kết luận thận trọng:**
+  - *Không* thể khẳng định E3 kém hơn E2.
+  - *Có thể* nói SE **không mang lại cải thiện đo được** trên EuroSAT trong thiết lập này, trong khi tốn thêm 22% tham số và chậm hơn khi suy luận.
+  - Để kết luận chắc hơn, cần: chạy lại mỗi mô hình với 3–5 seed và báo trung bình ± độ lệch chuẩn; lưu dự đoán từng ảnh để kiểm định McNemar; thử thêm lịch giảm learning rate hoặc nhiều epoch hơn.
 
 ## 5. Câu hỏi có thể gặp khi bảo vệ (phần MobileNetV2 / SE)
 
@@ -228,8 +309,8 @@ Bài báo SE cho thấy ở tầng sâu, trọng số kênh khác nhau rõ giữ
 **8. Vì sao khởi tạo SE với bias 3 và trọng số 0?**
 Để ban đầu SE nhân mọi kênh với cùng hệ số $\sigma(3) \approx 0{,}95$, gần như phép đồng nhất. Cộng thêm việc E2 và E3 có cùng trọng số khởi tạo ở mọi tầng chung, E3 bắt đầu gần như đúng là E2. Mọi khác biệt về sau đều do SE học được, không do khởi tạo ngẫu nhiên khác nhau. SE vẫn học được vì gradient theo lớp FC thứ hai khác 0 ngay từ đầu.
 
-**9. Nếu E3 không tốt hơn E2 thì giải thích thế nào?**
-(i) Nếu E2 đã đạt độ chính xác cao trên EuroSAT thì còn ít chỗ để cải thiện. Ảnh chỉ $64 \times 64$, phóng lên 128, nên thông tin có hạn. (ii) Chênh lệch dưới khoảng ±0,36 điểm phần trăm nằm trong sai số thống kê của tập test 4.050 ảnh, và mỗi thí nghiệm chỉ chạy một seed. (iii) SE thêm 22% tham số và được học từ đầu, trong khi số epoch và learning rate giữ giống E2 để so sánh công bằng, không tinh chỉnh riêng cho E3. Đây vẫn là kết quả có giá trị: trên bộ dữ liệu này, SE không mang lại lợi ích đáng kể so với chi phí thêm. Đồ án kiểm chứng một cơ chế đã có, nên kết quả âm tính cũng là một kết luận hợp lệ.
+**9. E3 không tốt hơn E2 (Macro-F1 trên test 0,9409 so với 0,9481), giải thích thế nào?**
+Kết quả thực tế: chênh lệch −0,0072 Macro-F1, nhỏ hơn mức dao động của chính quá trình huấn luyện. Macro-F1 trên validation có lúc thay đổi tới 0,0296 chỉ sau một epoch. Trên validation, hai mô hình gần như ngang nhau (0,9375 và 0,9385). Các lý do có thể: (i) Nếu E2 đã đạt độ chính xác cao trên EuroSAT thì còn ít chỗ để cải thiện. Ảnh chỉ $64 \times 64$, phóng lên 128, nên thông tin có hạn. (ii) Chênh lệch dưới khoảng ±0,36 điểm phần trăm nằm trong sai số thống kê của tập test 4.050 ảnh, và mỗi thí nghiệm chỉ chạy một seed. (iii) SE thêm 22% tham số và được học từ đầu, trong khi số epoch và learning rate giữ giống E2 để so sánh công bằng, không tinh chỉnh riêng cho E3. Đây vẫn là kết quả có giá trị: trên bộ dữ liệu này, SE không mang lại lợi ích đáng kể so với chi phí thêm. Đồ án kiểm chứng một cơ chế đã có, nên kết quả âm tính cũng là một kết luận hợp lệ.
 
 **10. Vì sao MobileNetV2 ít tham số hơn ResNet18 (khoảng 5 lần) mà trên CPU lại chạy chậm hơn?**
 Số tham số và số phép tính (FLOPs) không quyết định trực tiếp tốc độ. Depthwise conv có rất ít phép tính trên mỗi byte dữ liệu đọc vào, nên bị giới hạn bởi băng thông bộ nhớ. Thư viện tối ưu cho depthwise conv cũng kém hơn so với conv $3 \times 3$ thường. Kết quả đo của nhóm (`results/benchmark_cpu.csv`, ảnh 128, batch 64, đo trên cùng kiến trúc): ResNet18 5,39 ms/ảnh, MobileNetV2 16,06 ms/ảnh. Lợi thế của MobileNetV2 là bộ nhớ và kích thước mô hình (checkpoint 9,19 MB so với 44,81 MB), và tốc độ trên phần cứng có tối ưu cho depthwise.
@@ -241,7 +322,7 @@ SE chỉ tính **một trọng số cho mỗi kênh** từ thống kê toàn c�
 Kiểm thử so với bản tham chiếu của torchvision (khởi tạo ngẫu nhiên, chỉ dùng trong kiểm thử): cùng tên và kích thước của mọi tham số, cùng tổng 2.236.682 tham số. Khi chép cùng trọng số sang, hai bản cho đầu ra trùng nhau trên cùng ảnh. Kiểm thử cũng xác nhận các tính chất kiến trúc: không có kích hoạt ở lớp project, kết nối tắt đúng điều kiện, SE đúng vị trí.
 
 **13. Train từ đầu khác gì dùng pretrained, và ảnh hưởng gì đến kết quả?**
-Train từ đầu nghĩa là mọi trọng số khởi tạo ngẫu nhiên và chỉ học từ 18.900 ảnh train của EuroSAT, không mượn đặc trưng học từ ImageNet. Thường cần nhiều epoch hơn để hội tụ, và với cùng 20 epoch thì độ chính xác có thể thấp hơn bản pretrained. Bù lại, kết quả phản ánh đúng khả năng của kiến trúc trên chính bài toán này.
+Train từ đầu nghĩa là mọi trọng số khởi tạo ngẫu nhiên và chỉ học từ 18.900 ảnh train của EuroSAT, không mượn đặc trưng học từ ImageNet. Thường cần nhiều epoch hơn để hội tụ. Thực tế, với cùng split và cấu hình, E2 train từ đầu đạt accuracy 94,96% trên test. Lần chạy trước đó của nhóm với trọng số ImageNet đạt 98,64% (số liệu cũ lưu trong `results/mobilenetv2/` của repo). Bù lại, kết quả phản ánh đúng khả năng của kiến trúc trên chính bài toán này.
 
 ## Tài liệu tham khảo
 
