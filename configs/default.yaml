@@ -20,7 +20,7 @@ train:
   optimizer: adamw
   lr: 0.0003
   weight_decay: 0.0001
-  pretrained: true
+  pretrained: false             # course rule: every model is trained from scratch
 
 output:
   checkpoint_dir: checkpoints    # not committed (see .gitignore)
