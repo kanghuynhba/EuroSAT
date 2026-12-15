@@ -73,6 +73,12 @@ class EuroSATDataset(Dataset):
 def get_datasets(cfg):
     data_cfg = cfg["data"]
     split_df = pd.read_csv(data_cfg["split_file"])
+    # guard: the split is shared by E1/E2/E3; a changed split makes results incomparable
+    sizes = split_df["split"].value_counts().to_dict()
+    expected = {"train": 18900, "val": 4050, "test": 4050}
+    assert sizes == expected and split_df["image_id"].is_unique, (
+        f"{data_cfg['split_file']} has {sizes}, expected {expected}. "
+        "The split is locked: restore it with `git checkout data/split.csv`.")
     hf_data, index = load_full_hf(data_cfg["hf_name"])
     class_names = hf_data.features["label"].names
     size = data_cfg["image_size"]
