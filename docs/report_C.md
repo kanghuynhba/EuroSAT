@@ -3,7 +3,7 @@
 > Phạm vi: lý thuyết MobileNetV2 và Squeeze-and-Excitation (SE), cài đặt E3, thiết lập và so sánh E2 với E3.
 > Mã nguồn: `src/models/mobilenetv2.py` (tự cài đặt bằng các lớp PyTorch cơ bản), kiểm thử: `tests/test_mobilenetv2.py`.
 > Theo yêu cầu đề bài, mọi mô hình được **tự xây dựng và huấn luyện từ đầu**, không dùng trọng số pretrained.
-> Các bảng số liệu trong mục 4 được điền tự động bằng `python scripts/fill_report_c.py`.
+> Các bảng số liệu trong mục 4 được điền tự động bằng `python scripts/fill_report_c.py --summary <file>` từ kết quả đánh giá trên Colab.
 
 ## 1. Kiến trúc MobileNetV2
 
@@ -180,10 +180,10 @@ Hai thí nghiệm dùng **cùng một script** (`src/train.py`) và **cùng file
 
 ## 4. Kết quả E2 so với E3
 
-Bảng sau được điền bằng `python scripts/fill_report_c.py` từ `results/<model>/history.json` (train), `results/<model>/metrics.json` (test, do người A chạy) và `results/benchmark*.csv` (đo chi phí). Ô “—” là số liệu **chưa có**. Thời gian suy luận chỉ so sánh được trên cùng một thiết bị.
+Bảng sau được điền bằng `python scripts/fill_report_c.py --summary <file>`, từ kết quả ô đánh giá trên tập test trong `notebooks/C_mobilenetv2.ipynb` (chạy trên Colab, lưu tại `ML/results/mobilenetv2` và `ML/results/mobilenetv2_se` trên Drive). Ô “—” là số liệu **chưa có**. Thời gian suy luận chỉ so sánh được trên cùng một thiết bị.
 
 <!-- BEGIN:E2E3_TABLE -->
-_Chưa có số liệu: chạy `python scripts/fill_report_c.py` sau khi train lại E2, E3 từ đầu._
+_Chưa có số liệu: chạy ô đánh giá trong `notebooks/C_mobilenetv2.ipynb` rồi `python scripts/fill_report_c.py --summary <file>`._
 <!-- END:E2E3_TABLE -->
 
 F1 từng lớp trên tập test:
@@ -191,6 +191,12 @@ F1 từng lớp trên tập test:
 <!-- BEGIN:E2E3_PER_CLASS -->
 _Chưa có số liệu._
 <!-- END:E2E3_PER_CLASS -->
+
+Các cặp lớp bị nhầm nhiều nhất trên tập test:
+
+<!-- BEGIN:E2E3_CONFUSIONS -->
+_Chưa có số liệu._
+<!-- END:E2E3_CONFUSIONS -->
 
 **Cách đọc kết quả.** Tập test có 4.050 ảnh, nên mỗi ảnh tương ứng khoảng 0,025 điểm phần trăm accuracy. Sai số chuẩn của ước lượng accuracy là $\sqrt{p(1-p)/n}$. Ví dụ, ở mức accuracy $p = 95\%$ thì sai số chuẩn là $\sqrt{0{,}95 \times 0{,}05 / 4050} \approx 0{,}34\%$, khoảng tin cậy 95% rộng khoảng $\pm 0{,}67$ điểm phần trăm (khoảng 27 ảnh). Ở mức $p = 98\%$, con số này là khoảng $\pm 0{,}43$ điểm phần trăm. Chênh lệch giữa E2 và E3 nhỏ hơn mức này thì chưa đủ để kết luận mô hình nào tốt hơn, nhất là khi mỗi thí nghiệm chỉ chạy một seed. Khi phân tích, cần xét đồng thời độ chính xác, số tham số tăng thêm (+22,1%), kích thước checkpoint và thời gian suy luận.
 
