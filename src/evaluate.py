@@ -10,6 +10,7 @@ Saves to results/<model>/:
     confusion_matrix.png
     loss_curve.png          from history.json written by train.py
     top_confusions.csv      most common (true -> predicted) mistakes
+    predictions.csv         one row per test image (for src/compare.py)
 """
 import argparse
 import json
@@ -18,21 +19,23 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import torch
 from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, classification_report,
                              confusion_matrix, f1_score)
 
-from src.dataset import get_dataloaders
+from src.dataset import get_dataloaders, is_vietnam
 from src.models import get_model
 from src.train import predict
 from src.utils import get_device, load_config
 
 
-def load_checkpoint(model_name, cfg, device):
-    path = os.path.join(cfg["output"]["checkpoint_dir"], f"{model_name}_best.pt")
+def load_checkpoint(run_name, cfg, device):
+    """Loads checkpoints/<run_name>_best.pt; the architecture comes from the checkpoint itself."""
+    path = os.path.join(cfg["output"]["checkpoint_dir"], f"{run_name}_best.pt")
     ckpt = torch.load(path, map_location=device)
-    model = get_model(model_name, cfg["num_classes"], pretrained=False)
+    model = get_model(ckpt["model_name"], cfg["num_classes"], pretrained=False)
     model.load_state_dict(ckpt["state_dict"])
     return model.to(device), ckpt
 
@@ -64,11 +67,17 @@ def main():
     res_dir = os.path.join(cfg["output"]["results_dir"], args.model)
     os.makedirs(res_dir, exist_ok=True)
 
-    _, _, test_loader, class_names = get_dataloaders(cfg)
     model, ckpt = load_checkpoint(args.model, cfg, device)
+    cfg["data"].update(ckpt.get("data") or {})  # same colour matching as in training
+    _, _, test_loader, class_names = get_dataloaders(cfg)
     print(f"Loaded {args.model} from epoch {ckpt['epoch']} (val F1 {ckpt['val_macro_f1']:.4f})")
 
-    _, y_true, y_pred, _ = predict(model, test_loader, device)
+    _, y_true, y_pred, probs = predict(model, test_loader, device)
+
+    # per-image predictions: used by src/compare.py (McNemar, bootstrap CI) and error analysis
+    pd.DataFrame({"image_id": test_loader.dataset.image_ids, "true": y_true, "pred": y_pred,
+                  "confidence": probs.max(dim=1).values.numpy()}).to_csv(
+        os.path.join(res_dir, "predictions.csv"), index=False)
 
     acc = accuracy_score(y_true, y_pred)
     macro_f1 = f1_score(y_true, y_pred, average="macro")
@@ -78,9 +87,22 @@ def main():
     print(report_txt)
     print(f"Test accuracy: {acc:.4f} | Test Macro-F1: {macro_f1:.4f}")
 
+    # EuroSAT test vs self-collected Vietnam test: does a model trained mostly on Europe transfer?
+    vn = is_vietnam(test_loader.dataset.image_ids)
+    yt, yp = np.array(y_true), np.array(y_pred)
+    by_source = {}
+    for src, mask in [("eurosat", ~vn), ("vietnam", vn)]:
+        if mask.any():
+            by_source[src] = {"images": int(mask.sum()), "accuracy": accuracy_score(yt[mask], yp[mask]),
+                              "macro_f1": f1_score(yt[mask], yp[mask], average="macro",
+                                                   labels=sorted(set(yt[mask])))}
+            print(f"  {src:8s} test: {by_source[src]['images']} images | accuracy {by_source[src]['accuracy']:.4f} "
+                  f"| Macro-F1 {by_source[src]['macro_f1']:.4f}")
+
     with open(os.path.join(res_dir, "metrics.json"), "w") as f:
         json.dump({"model": args.model, "test_accuracy": acc, "test_macro_f1": macro_f1,
-                   "best_epoch": ckpt["epoch"], "per_class": report_dict}, f, indent=2)
+                   "best_epoch": ckpt["epoch"], "data": ckpt.get("data"), "by_source": by_source,
+                   "per_class": report_dict}, f, indent=2)
     with open(os.path.join(res_dir, "classification_report.txt"), "w") as f:
         f.write(report_txt)
 

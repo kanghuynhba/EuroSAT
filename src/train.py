@@ -95,12 +95,22 @@ def main():
                         help="continue from checkpoints/<model>_last.pt if it exists")
     parser.add_argument("--scheduler", choices=["none", "cosine"], default="none",
                         help="learning-rate schedule; none keeps the lr fixed (E1/E2/E3)")
+    parser.add_argument("--tag", default="", help="experiment name: saves to <model>_<tag> instead of <model>")
+    parser.add_argument("--train-sources", nargs="+", choices=["eurosat", "vietnam"],
+                        help="override data.train_sources (test always has both)")
+    parser.add_argument("--color-match", choices=["on", "off"], help="override data.color_match")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
+    if args.train_sources:
+        cfg["data"]["train_sources"] = args.train_sources
+    if args.color_match:
+        cfg["data"]["color_match"] = args.color_match == "on"
+    run = f"{args.model}_{args.tag}" if args.tag else args.model
+    data_used = {k: cfg["data"].get(k) for k in ("train_sources", "color_match")}
     set_seed(cfg["seed"])
     device = get_device()
-    print(f"Model: {args.model} | device: {device}")
+    print(f"Run: {run} | model: {args.model} | device: {device} | data: {data_used}")
 
     train_loader, val_loader, _, class_names = get_dataloaders(cfg)
 
@@ -113,11 +123,11 @@ def main():
                  if args.scheduler == "cosine" else None)
 
     ckpt_dir = cfg["output"]["checkpoint_dir"]
-    res_dir = os.path.join(cfg["output"]["results_dir"], args.model)
+    res_dir = os.path.join(cfg["output"]["results_dir"], run)
     os.makedirs(ckpt_dir, exist_ok=True)
     os.makedirs(res_dir, exist_ok=True)
-    ckpt_path = os.path.join(ckpt_dir, f"{args.model}_best.pt")
-    last_path = os.path.join(ckpt_dir, f"{args.model}_last.pt")
+    ckpt_path = os.path.join(ckpt_dir, f"{run}_best.pt")
+    last_path = os.path.join(ckpt_dir, f"{run}_last.pt")
 
     history = []
     best_f1 = -1.0
@@ -158,7 +168,7 @@ def main():
         if val_f1 > best_f1:
             best_f1 = val_f1
             torch.save({"model_name": args.model, "epoch": epoch, "val_macro_f1": val_f1,
-                        "class_names": class_names, "state_dict": model.state_dict()}, ckpt_path)
+                        "class_names": class_names, "data": data_used, "state_dict": model.state_dict()}, ckpt_path)
             print(f"  -> saved best checkpoint (val_F1 {val_f1:.4f})")
 
         if epoch % args.save_every == 0 or epoch == epochs:
