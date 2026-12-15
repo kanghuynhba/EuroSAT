@@ -11,7 +11,7 @@ import torchvision
 from torch.utils.flop_counter import FlopCounterMode
 
 from src.models import get_model
-from src.models.resnet18 import BasicBlock, build_resnet18, build_resnet18_custom
+from src.models.resnet18 import BasicBlock, build_resnet18
 
 torch.manual_seed(42)
 IMG = 128
@@ -77,43 +77,14 @@ def test_can_overfit_one_batch():
     assert loss.item() < 0.1, loss.item()
 
 
-def test_custom_stem():
-    """E1b: conv 3x3 stride 2, no maxpool -> layer4 at 8x8; only conv1 changes."""
-    model = build_resnet18_custom(10).eval()
-    x = torch.randn(2, 3, IMG, IMG)
-    assert model(x).shape == (2, 10)
-    assert model.forward_features(x).shape == (2, 512, 8, 8)
-    assert isinstance(model.maxpool, nn.Identity)
-    assert model.conv1.weight.shape == (64, 3, 3, 3)
-    n = sum(p.numel() for p in model.parameters())
-    assert n == 11_181_642 - 64 * 3 * 7 * 7 + 64 * 3 * 3 * 3 == 11_173_962, n
-    assert sum(b.downsample is not None for b in model.modules() if isinstance(b, BasicBlock)) == 3
-
-
-def test_custom_registry_and_no_pretrained():
-    assert isinstance(get_model("resnet18_custom", 10, pretrained=False), nn.Module)
-    try:
-        get_model("resnet18_custom", 10, pretrained=True)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("pretrained=True must be refused")
-
-
-def gmacs(model):
-    with FlopCounterMode(display=False) as fc:
-        model.eval()(torch.randn(1, 3, IMG, IMG))
-    return fc.get_total_flops() / 2e9
-
-
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for t in tests:
         t()
         print(f"PASS {t.__name__}")
-    print()
-    for name, build in [("E1  resnet18       ", build_resnet18), ("E1b resnet18_custom", build_resnet18_custom)]:
-        model = build(10)
-        n = sum(p.numel() for p in model.parameters())
-        print(f"{name} params {n:,} | {gmacs(model):.2f} GMACs per {IMG}x{IMG} image")
+    model = build_resnet18(10).eval()
+    with FlopCounterMode(display=False) as fc:
+        model(torch.randn(1, 3, IMG, IMG))
+    n = sum(p.numel() for p in model.parameters())
+    print(f"\nparams {n:,} | {fc.get_total_flops() / 2e9:.2f} GMACs per {IMG}x{IMG} image")
     print(f"All {len(tests)} tests passed.")

@@ -8,7 +8,6 @@ everything not known yet is written as a yellow [[...]] placeholder. Re-run afte
 Writes reports/BaoCao_EuroSAT_nhap.docx.
 """
 import argparse
-import copy
 import json
 import os
 import re
