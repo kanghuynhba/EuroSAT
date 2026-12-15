@@ -8,8 +8,11 @@ Same script for every experiment, only the model name changes:
 
 Saves:
     checkpoints/<model>_best.pt     best epoch by validation Macro-F1
-    checkpoints/<model>_last.pt     every --save_every epochs (default 2) and at the end:
-                                    model + optimizer + history + RNG state, for --resume
+    checkpoints/<model>_last.pt     every --save_every epochs (default 2), at every new best
+                                    and at the end: model + optimizer + history + RNG state,
+                                    for --resume. Saving it with each new best means a resume
+                                    never restarts before the epoch stored in <model>_best.pt,
+                                    so _best.pt always matches history.json.
     results/<model>/history.json    loss / acc / macro-F1 per epoch
 """
 import argparse
@@ -148,13 +151,14 @@ def main():
         print(f"Epoch {epoch:02d} | train_loss {train_loss:.4f} | val_loss {val_loss:.4f} "
               f"| val_acc {val_acc:.4f} | val_F1 {val_f1:.4f} | {seconds:.0f}s")
 
-        if val_f1 > best_f1:
+        new_best = val_f1 > best_f1
+        if new_best:
             best_f1 = val_f1
             torch.save({"model_name": args.model, "epoch": epoch, "val_macro_f1": val_f1,
                         "class_names": class_names, "data": data_used, "state_dict": model.state_dict()}, ckpt_path)
             print(f"  -> saved best checkpoint (val_F1 {val_f1:.4f})")
 
-        if epoch % args.save_every == 0 or epoch == epochs:
+        if new_best or epoch % args.save_every == 0 or epoch == epochs:
             torch.save({"model_name": args.model, "epoch": epoch, "best_f1": best_f1,
                         "history": history, "state_dict": model.state_dict(),
                         "optimizer": optimizer.state_dict(), "rng": rng_state(train_loader)},

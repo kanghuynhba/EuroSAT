@@ -49,6 +49,9 @@ def main():
     train_ratio = data_cfg["train_ratio"]
     val_ratio = data_cfg["val_ratio"]
     test_ratio = data_cfg["test_ratio"]
+    # train is whatever val + test leave, so the three ratios in the config must add up to 1
+    assert abs(train_ratio + val_ratio + test_ratio - 1) < 1e-9, (
+        f"train/val/test ratios {train_ratio}/{val_ratio}/{test_ratio} must sum to 1")
 
     # first cut: train vs (val + test)
     train_df, temp_df = train_test_split(
