@@ -1,7 +1,8 @@
 # Phần C – MobileNetV2 và SE Block (thí nghiệm E2, E3)
 
 > Phạm vi: lý thuyết MobileNetV2 và Squeeze-and-Excitation (SE), cài đặt E3, thiết lập và so sánh E2 với E3.
-> Mã nguồn: `src/models/mobilenetv2.py`, kiểm thử: `tests/test_mobilenetv2.py`.
+> Mã nguồn: `src/models/mobilenetv2.py` (tự cài đặt bằng các lớp PyTorch cơ bản), kiểm thử: `tests/test_mobilenetv2.py`.
+> Theo yêu cầu đề bài, mọi mô hình được **tự xây dựng và huấn luyện từ đầu**, không dùng trọng số pretrained.
 > Các bảng số liệu trong mục 4 được điền tự động bằng `python scripts/fill_report_c.py`.
 
 ## 1. Kiến trúc MobileNetV2
@@ -72,7 +73,11 @@ Bảng cấu hình theo [3]: $t$ là hệ số mở rộng, $c$ là số kênh r
 | 18 | Conv2d $1\times1$ | – | 1280 | 1 | 1 | $4\times4$ |
 | classifier | AvgPool + Dropout(0,2) + Linear | – | 10 | – | – | 10 logits |
 
-Đồ án dùng bản cài đặt của torchvision, nạp trọng số ImageNet (`IMAGENET1K_V1`). Lớp `Linear(1280, 1000)` cuối được thay bằng `Linear(1280, 10)`. Số tham số thực tế đo được của E2 là **2.236.682**, so với khoảng 3,5 triệu của bản ImageNet. Phần giảm chủ yếu đến từ lớp phân loại: $1280 \times 1000$ trọng số giảm còn $1280 \times 10$.
+**Cài đặt.** Nhóm tự cài đặt MobileNetV2 trong `src/models/mobilenetv2.py`, chỉ dùng các lớp cơ bản của PyTorch (`Conv2d`, `BatchNorm2d`, `ReLU6`, `Linear`), không dùng `torchvision.models`. Mã gồm ba lớp: `ConvBNReLU6`, `InvertedResidual` (expand → depthwise → [SE] → project tuyến tính, cộng tắt khi đủ điều kiện) và `MobileNetV2` (dựng mạng từ bảng $t, c, n, s$ ở trên). Lớp cuối là `Linear(1280, 10)` cho 10 lớp EuroSAT. Số tham số đo được của E2 là **2.236.682**, so với khoảng 3,5 triệu của bản ImageNet 1000 lớp. Phần giảm đến từ lớp phân loại: $1280 \times 1000$ trọng số giảm còn $1280 \times 10$.
+
+**Khởi tạo (train từ đầu).** Trọng số được khởi tạo ngẫu nhiên: conv theo He (Kaiming normal, chế độ `fan_out`), BatchNorm với $\gamma = 1, \beta = 0$, lớp Linear theo $\mathcal{N}(0;\,0{,}01)$, bias bằng 0, giống cách khởi tạo của bản MobileNetV2 tham chiếu trong torchvision. Không nạp bất kỳ trọng số pretrained nào; hàm dựng mô hình từ chối `pretrained=True`.
+
+**Kiểm chứng tính đúng.** Để chắc bản tự cài đúng kiến trúc, kiểm thử so sánh với MobileNetV2 tham chiếu của torchvision. Bản tham chiếu khởi tạo ngẫu nhiên và chỉ dùng trong kiểm thử, không dùng để huấn luyện. Hai mô hình có cùng tên và kích thước của mọi tham số. Khi chép trọng số của bản tham chiếu sang bản tự cài, đầu ra trên cùng ảnh đầu vào trùng nhau (sai lệch dưới $10^{-5}$). Kiểm thử cũng xác nhận: lớp project không có kích hoạt, 10/17 khối có kết nối tắt đúng điều kiện, và tổng tham số đúng 2.236.682.
 
 ## 2. Squeeze-and-Excitation (SE) Block
 
@@ -133,7 +138,12 @@ Với $r = 4$, số tham số tăng gần gấp đôi. Mô hình khi đó lớn 
 
 ### 2.4. Khởi tạo gần đồng nhất (near-identity)
 
-E3 nạp trọng số ImageNet cho toàn bộ phần MobileNetV2, nhưng SE thì mới hoàn toàn. Nếu SE khởi tạo ngẫu nhiên, trọng số kênh $s_c$ sẽ ngẫu nhiên trong khoảng $(0, 1)$. Khi đó tỷ lệ tương đối giữa các kênh, vốn là thứ lớp project pretrained đã học, bị xáo trộn ngay từ bước đầu. Mô hình mất một phần lợi ích của transfer learning.
+Mục tiêu của E3 là đo tác dụng của **riêng SE**. Vì vậy đồ án thiết kế khởi tạo sao cho, tại thời điểm bắt đầu, E3 gần như chính là E2:
+
+1. **Cùng trọng số ở mọi tầng chung.** Với cùng seed 42, mọi tầng chung của E2 và E3 nhận **đúng cùng một giá trị khởi tạo**. Mã nguồn tua lại bộ sinh số ngẫu nhiên trước khi khởi tạo các tầng chung, sau đó mới khởi tạo SE, rồi khôi phục trạng thái ngẫu nhiên. Nhờ vậy, việc thêm SE không làm thay đổi trọng số các tầng khác, cũng không làm lệch dropout hay các bước ngẫu nhiên phía sau. Kiểm thử `check_fair_init` xác nhận điều này.
+2. **SE bắt đầu gần như phép đồng nhất** (mô tả dưới đây).
+
+Nếu SE khởi tạo ngẫu nhiên, trọng số kênh $s_c$ sẽ khác nhau ngẫu nhiên trong khoảng $(0, 1)$. Khi đó E3 ngay từ đầu đã là một hàm khác hẳn E2, và chênh lệch kết quả lẫn cả tác dụng của SE lẫn ảnh hưởng của khởi tạo ngẫu nhiên.
 
 Đồ án khởi tạo lớp FC thứ hai với $W_2 = 0$ và $b_2 = 3$. Khi đó, với mọi đầu vào:
 
@@ -141,11 +151,11 @@ $$
 s_c = \sigma(3) = \frac{1}{1 + e^{-3}} \approx 0{,}953 \quad \forall c,
 $$
 
-nên ban đầu SE chỉ nhân **toàn bộ** các kênh với cùng một hằng số xấp xỉ 1, gần như phép đồng nhất. Tỷ lệ giữa các kênh được giữ nguyên. Hơn nữa, lớp project là tuyến tính và theo sau là BatchNorm, nên một hệ số chung cho mọi kênh gần như bị BN chuẩn hóa triệt tiêu khi huấn luyện. Vì vậy, tại bước đầu E3 tính gần như cùng hàm với MobileNetV2 pretrained. SE vẫn học được: gradient theo $W_2$ khác 0 ngay từ bước đầu. Khi $W_2$ rời khỏi 0, $W_1$ cũng bắt đầu nhận gradient.
+nên ban đầu SE chỉ nhân **toàn bộ** các kênh với cùng một hằng số xấp xỉ 1, gần như phép đồng nhất. Tỷ lệ giữa các kênh được giữ nguyên. Hơn nữa, lớp project là tuyến tính và theo sau là BatchNorm, nên một hệ số chung cho mọi kênh gần như bị BN chuẩn hóa triệt tiêu khi huấn luyện. Kết hợp với điểm 1, tại bước đầu E3 tính gần như cùng hàm với E2. SE vẫn học được: gradient theo $W_2$ khác 0 ngay từ bước đầu. Khi $W_2$ rời khỏi 0, $W_1$ cũng bắt đầu nhận gradient.
 
 Chọn $b_2 = 3$ thay vì $0$ ($\sigma(0) = 0{,}5$) để SE mặc định “cho qua” gần hết tín hiệu và chỉ học cách giảm những kênh không cần. Đánh đổi là $\sigma'(3) \approx 0{,}045$, nhỏ hơn $\sigma'(0) = 0{,}25$, nên SE thay đổi chậm hơn lúc đầu.
 
-Cài đặt cụ thể: SE được nối vào cuối khối depthwise (`block.conv[-3]`) của mỗi `InvertedResidual`. Nhờ vậy **tên mọi khóa trọng số của torchvision được giữ nguyên**: SE chỉ thêm khóa mới, ví dụ `features.11.conv.1.3.fc1.weight`. Trọng số ImageNet được nạp giống hệt E2, và kiểm thử xác nhận từng tensor pretrained của E3 trùng với torchvision.
+Cài đặt cụ thể: trong `InvertedResidual`, SE được nối vào cuối khối depthwise (sau ReLU6), ngay trước lớp project. Tên các tham số chung của E2 và E3 giống nhau; SE chỉ thêm tham số mới, ví dụ `features.11.conv.1.3.fc1.weight`.
 
 ## 3. Thiết lập thí nghiệm E2 và E3
 
@@ -155,48 +165,34 @@ Hai thí nghiệm dùng **cùng một script** (`src/train.py`) và **cùng file
 |---|---|
 | Dữ liệu | EuroSAT RGB, 27.000 ảnh, 10 lớp (bản `timm/eurosat-rgb`, gộp lại rồi chia mới) |
 | Chia tập | `data/split.csv`: phân tầng theo lớp, 70/15/15 = 18.900 / 4.050 / 4.050 ảnh, seed 42 |
-| Tiền xử lý | Resize $64 \to 128$, chuẩn hóa theo mean/std ImageNet |
+| Tiền xử lý | Resize $64 \to 128$, chuẩn hóa theo mean/std của ImageNet (chỉ là hằng số chuẩn hóa, không dùng trọng số ImageNet) |
 | Tăng cường (chỉ train) | Lật ngang, lật dọc, xoay ngẫu nhiên 0°/90°/180°/270° |
-| Khởi tạo | Trọng số ImageNet (`IMAGENET1K_V1`); E3 thêm SE khởi tạo gần đồng nhất |
+| Khởi tạo | **Ngẫu nhiên, train từ đầu** (He init, không pretrained). E2 và E3 cùng trọng số ở tầng chung; SE khởi tạo gần đồng nhất |
 | Hàm mất mát | CrossEntropyLoss |
 | Tối ưu | AdamW, learning rate $3 \times 10^{-4}$, weight decay $10^{-4}$, learning rate không đổi (không dùng scheduler) |
 | Batch size, số epoch | 64, 20 epoch |
+| Lưu checkpoint | `<model>_last.pt` mỗi 2 epoch (model, optimizer, lịch sử, trạng thái ngẫu nhiên) để nạp lại và train tiếp bằng `--resume`; `<model>_best.pt` lưu riêng epoch tốt nhất |
 | Seed | 42 (Python, NumPy, PyTorch, thứ tự DataLoader) |
 | Chọn checkpoint | Epoch có **Macro-F1 trên validation** cao nhất |
 | Đánh giá test | Một lần, sau khi chốt cấu hình (`src/evaluate.py`, người A thực hiện) |
 
-Điểm khác duy nhất là E3 có SE tại `features.11–17`. Mọi yếu tố khác (dữ liệu, chia tập, tiền xử lý, siêu tham số, số epoch, cách chọn checkpoint) giữ nguyên, nên chênh lệch kết quả có thể quy cho SE. Hạn chế còn lại: mỗi thí nghiệm chỉ chạy **một seed**. Huấn luyện trên GPU cũng không hoàn toàn tất định, vì một số kernel cuDNN không tất định.
+Điểm khác duy nhất là E3 có SE tại `features.11–17`. Mọi yếu tố khác (dữ liệu, chia tập, tiền xử lý, siêu tham số, số epoch, cách chọn checkpoint) giữ nguyên, nên chênh lệch kết quả có thể quy cho SE. Việc nạp lại từ checkpoint đã được kiểm tra: một lượt train bị ngắt giữa epoch 3 rồi chạy tiếp bằng `--resume` cho lịch sử loss và trọng số trùng khớp từng bit với lượt train liền mạch (trên CPU). Hạn chế còn lại: mỗi thí nghiệm chỉ chạy **một seed**. Huấn luyện trên GPU cũng không hoàn toàn tất định, vì một số kernel cuDNN không tất định.
 
 ## 4. Kết quả E2 so với E3
 
 Bảng sau được điền bằng `python scripts/fill_report_c.py` từ `results/<model>/history.json` (train), `results/<model>/metrics.json` (test, do người A chạy) và `results/benchmark*.csv` (đo chi phí). Ô “—” là số liệu **chưa có**. Thời gian suy luận chỉ so sánh được trên cùng một thiết bị.
 
 <!-- BEGIN:E2E3_TABLE -->
-| Thí nghiệm | Val Macro-F1 (tốt nhất) | Epoch tốt nhất | Test Accuracy | Test Macro-F1 | Số tham số | Checkpoint (MB) | ms/ảnh (CPU, batch 64) | ms/ảnh (MPS, batch 64) |
-|---|---|---|---|---|---|---|---|---|
-| E2 – MobileNetV2 | 0,9861 | 14/20 | 98,64% | 0,9857 | 2.236.682 | 9,19 | 16,062 | 0,558 |
-| E3 – MobileNetV2 + SE | — | — | — | — | 2.730.434 | — | — | — |
-| Chênh lệch (E3 − E2) | — | — | — | — | +493.752 (+22,1%) | — | — | — |
+_Chưa có số liệu: chạy `python scripts/fill_report_c.py` sau khi train lại E2, E3 từ đầu._
 <!-- END:E2E3_TABLE -->
 
 F1 từng lớp trên tập test:
 
 <!-- BEGIN:E2E3_PER_CLASS -->
-| Lớp | F1 E2 | F1 E3 | E3 − E2 |
-|---|---|---|---|
-| AnnualCrop | 0,9822 | — | — |
-| Forest | 0,9956 | — | — |
-| HerbaceousVegetation | 0,9765 | — | — |
-| Highway | 0,9907 | — | — |
-| Industrial | 0,9920 | — | — |
-| Pasture | 0,9664 | — | — |
-| PermanentCrop | 0,9724 | — | — |
-| Residential | 0,9978 | — | — |
-| River | 0,9867 | — | — |
-| SeaLake | 0,9967 | — | — |
+_Chưa có số liệu._
 <!-- END:E2E3_PER_CLASS -->
 
-**Cách đọc kết quả.** Tập test có 4.050 ảnh, nên mỗi ảnh tương ứng khoảng 0,025 điểm phần trăm accuracy. Ở mức accuracy khoảng 98,6%, sai số chuẩn của ước lượng accuracy là $\sqrt{p(1-p)/n} = \sqrt{0{,}986 \times 0{,}014 / 4050} \approx 0{,}18\%$. Khoảng tin cậy 95% vì vậy rộng khoảng $\pm 0{,}36$ điểm phần trăm. Chênh lệch giữa E2 và E3 nhỏ hơn mức này (khoảng 15 ảnh) thì chưa đủ để kết luận mô hình nào tốt hơn, nhất là khi mỗi thí nghiệm chỉ chạy một seed. Khi phân tích, cần xét đồng thời độ chính xác, số tham số tăng thêm (+22,1%), kích thước checkpoint và thời gian suy luận.
+**Cách đọc kết quả.** Tập test có 4.050 ảnh, nên mỗi ảnh tương ứng khoảng 0,025 điểm phần trăm accuracy. Sai số chuẩn của ước lượng accuracy là $\sqrt{p(1-p)/n}$. Ví dụ, ở mức accuracy $p = 95\%$ thì sai số chuẩn là $\sqrt{0{,}95 \times 0{,}05 / 4050} \approx 0{,}34\%$, khoảng tin cậy 95% rộng khoảng $\pm 0{,}67$ điểm phần trăm (khoảng 27 ảnh). Ở mức $p = 98\%$, con số này là khoảng $\pm 0{,}43$ điểm phần trăm. Chênh lệch giữa E2 và E3 nhỏ hơn mức này thì chưa đủ để kết luận mô hình nào tốt hơn, nhất là khi mỗi thí nghiệm chỉ chạy một seed. Khi phân tích, cần xét đồng thời độ chính xác, số tham số tăng thêm (+22,1%), kích thước checkpoint và thời gian suy luận.
 
 *(Phần nhận xét sau khi có số liệu E3: viết 3–5 câu dựa trên bảng trên, gồm chênh lệch Macro-F1 trên test, các lớp có F1 thay đổi nhiều nhất, và chi phí tăng thêm.)*
 
@@ -224,16 +220,22 @@ Mỗi SE có $2C^2/r + C + C/r$ tham số. Với 7 khối (`features.11–17`) v
 Bài báo SE cho thấy ở tầng sâu, trọng số kênh khác nhau rõ giữa các lớp, nên SE có tác dụng phân biệt. Ở tầng nông, đặc trưng mang tính chung (cạnh, màu) và SE gần như giống nhau giữa các lớp. Các khối sâu cũng chạy ở độ phân giải thấp ($8 \times 8$, $4 \times 4$) nên SE rẻ về tính toán.
 
 **8. Vì sao khởi tạo SE với bias 3 và trọng số 0?**
-Để ban đầu SE nhân mọi kênh với cùng hệ số $\sigma(3) \approx 0{,}95$, gần như phép đồng nhất. Nhờ vậy, đặc trưng pretrained ImageNet không bị phá trong những bước huấn luyện đầu. SE vẫn học được vì gradient theo lớp FC thứ hai khác 0 ngay từ đầu.
+Để ban đầu SE nhân mọi kênh với cùng hệ số $\sigma(3) \approx 0{,}95$, gần như phép đồng nhất. Cộng thêm việc E2 và E3 có cùng trọng số khởi tạo ở mọi tầng chung, E3 bắt đầu gần như đúng là E2. Mọi khác biệt về sau đều do SE học được, không do khởi tạo ngẫu nhiên khác nhau. SE vẫn học được vì gradient theo lớp FC thứ hai khác 0 ngay từ đầu.
 
 **9. Nếu E3 không tốt hơn E2 thì giải thích thế nào?**
-(i) E2 đã đạt độ chính xác rất cao trên EuroSAT, nên còn ít chỗ để cải thiện. Ảnh chỉ $64 \times 64$, phóng lên 128, nên thông tin có hạn. (ii) Chênh lệch dưới khoảng ±0,36 điểm phần trăm nằm trong sai số thống kê của tập test 4.050 ảnh, và mỗi thí nghiệm chỉ chạy một seed. (iii) SE thêm 22% tham số và được học từ đầu, trong khi số epoch và learning rate giữ giống E2 để so sánh công bằng, không tinh chỉnh riêng cho E3. Đây vẫn là kết quả có giá trị: trên bộ dữ liệu này, SE không mang lại lợi ích đáng kể so với chi phí thêm. Đồ án kiểm chứng một cơ chế đã có, nên kết quả âm tính cũng là một kết luận hợp lệ.
+(i) Nếu E2 đã đạt độ chính xác cao trên EuroSAT thì còn ít chỗ để cải thiện. Ảnh chỉ $64 \times 64$, phóng lên 128, nên thông tin có hạn. (ii) Chênh lệch dưới khoảng ±0,36 điểm phần trăm nằm trong sai số thống kê của tập test 4.050 ảnh, và mỗi thí nghiệm chỉ chạy một seed. (iii) SE thêm 22% tham số và được học từ đầu, trong khi số epoch và learning rate giữ giống E2 để so sánh công bằng, không tinh chỉnh riêng cho E3. Đây vẫn là kết quả có giá trị: trên bộ dữ liệu này, SE không mang lại lợi ích đáng kể so với chi phí thêm. Đồ án kiểm chứng một cơ chế đã có, nên kết quả âm tính cũng là một kết luận hợp lệ.
 
 **10. Vì sao MobileNetV2 ít tham số hơn ResNet18 (khoảng 5 lần) mà trên CPU lại chạy chậm hơn?**
-Số tham số và số phép tính (FLOPs) không quyết định trực tiếp tốc độ. Depthwise conv có rất ít phép tính trên mỗi byte dữ liệu đọc vào, nên bị giới hạn bởi băng thông bộ nhớ. Thư viện tối ưu cho depthwise conv cũng kém hơn so với conv $3 \times 3$ thường. Kết quả đo của nhóm (`results/benchmark_cpu.csv`, ảnh 128, batch 64): ResNet18 5,39 ms/ảnh, MobileNetV2 16,06 ms/ảnh. Lợi thế của MobileNetV2 là bộ nhớ và kích thước mô hình (checkpoint 9,19 MB so với 44,81 MB), và tốc độ trên phần cứng có tối ưu cho depthwise.
+Số tham số và số phép tính (FLOPs) không quyết định trực tiếp tốc độ. Depthwise conv có rất ít phép tính trên mỗi byte dữ liệu đọc vào, nên bị giới hạn bởi băng thông bộ nhớ. Thư viện tối ưu cho depthwise conv cũng kém hơn so với conv $3 \times 3$ thường. Kết quả đo của nhóm (`results/benchmark_cpu.csv`, ảnh 128, batch 64, đo trên cùng kiến trúc): ResNet18 5,39 ms/ảnh, MobileNetV2 16,06 ms/ảnh. Lợi thế của MobileNetV2 là bộ nhớ và kích thước mô hình (checkpoint 9,19 MB so với 44,81 MB), và tốc độ trên phần cứng có tối ưu cho depthwise.
 
 **11. SE khác gì với attention trong Transformer?**
 SE chỉ tính **một trọng số cho mỗi kênh** từ thống kê toàn cục (trung bình không gian), không xét quan hệ giữa các vị trí. Self-attention tính trọng số giữa từng cặp vị trí (token). SE rất rẻ (chỉ hai lớp FC trên vector $C$ chiều) và thường gọi là channel attention.
+
+**12. Làm sao biết MobileNetV2 tự cài là đúng?**
+Kiểm thử so với bản tham chiếu của torchvision (khởi tạo ngẫu nhiên, chỉ dùng trong kiểm thử): cùng tên và kích thước của mọi tham số, cùng tổng 2.236.682 tham số. Khi chép cùng trọng số sang, hai bản cho đầu ra trùng nhau trên cùng ảnh. Kiểm thử cũng xác nhận các tính chất kiến trúc: không có kích hoạt ở lớp project, kết nối tắt đúng điều kiện, SE đúng vị trí.
+
+**13. Train từ đầu khác gì dùng pretrained, và ảnh hưởng gì đến kết quả?**
+Train từ đầu nghĩa là mọi trọng số khởi tạo ngẫu nhiên và chỉ học từ 18.900 ảnh train của EuroSAT, không mượn đặc trưng học từ ImageNet. Thường cần nhiều epoch hơn để hội tụ, và với cùng 20 epoch thì độ chính xác có thể thấp hơn bản pretrained. Bù lại, kết quả phản ánh đúng khả năng của kiến trúc trên chính bài toán này.
 
 ## Tài liệu tham khảo
 
